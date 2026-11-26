@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="icon" href="data:,">
+    <title>KuroCat Typecho 插件演示</title>
+    <link rel="stylesheet" href="../KuroCat/static/kurocat.css">
+    <style>
+        :root { color-scheme: light; }
+        body {
+            margin: 0;
+            min-height: 100vh;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans SC", sans-serif;
+            color: #2b2622;
+            background: #faf7f2;
+        }
+        main { max-width: 760px; margin: 0 auto; padding: 48px 24px 220px; }
+        h1 { font-size: 28px; margin: 0 0 8px; }
+        p { line-height: 1.75; color: #6b5f55; }
+        .card {
+            margin: 24px 0;
+            padding: 18px 20px;
+            border: 1px solid #e7ddd0;
+            border-radius: 12px;
+            background: #fff;
+        }
+        .card h2 { margin: 0 0 10px; font-size: 16px; }
+        input[type="text"] {
+            width: 100%;
+            box-sizing: border-box;
+            padding: 10px 12px;
+            border: 1px solid #d9cdbf;
+            border-radius: 8px;
+            font-size: 14px;
+        }
+        .debug {
+            position: fixed;
+            top: 16px;
+            right: 16px;
+            z-index: 10000;
+            display: flex;
+            flex-wrap: wrap;
+            gap: 6px;
+            max-width: 360px;
+            padding: 10px;
+            border: 1px solid #e7ddd0;
+            border-radius: 10px;
+            background: rgba(255, 255, 255, 0.94);
+            box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+        }
+        .debug button {
+            padding: 6px 9px;
+            border: 1px solid #d9cdbf;
+            border-radius: 7px;
+            background: #fff;
+            color: #2b2622;
+            font-size: 12px;
+            cursor: pointer;
+        }
+        .debug button:hover { background: #f4ece1; }
+        .debug .status { width: 100%; font: 12px/1.5 ui-monospace, monospace; color: #8a7b6d; }
+        .under-pet {
+            position: fixed;
+            left: 330px;
+            bottom: 44px;
+            z-index: 1;
+            padding: 6px 10px;
+            border-radius: 6px;
+            background: #2b2622;
+            color: #fff;
+            font-size: 12px;
+            text-decoration: none;
+        }
+        .under-pet:hover { background: #51463d; }
+    </style>
+</head>
+<body>
+<main>
+    <h1>KuroCat Typecho 插件演示</h1>
+    <p>这是模拟 Typecho 1.3 前台输出的独立演示页，用于验证画布渲染、按键计数、交互与情绪状态。</p>
+
+    <div class="card">
+        <h2>输入框保护测试</h2>
+        <p>在下面输入文字时，猫不应该拍键，`KEYS` 计数也不应增加。</p>
+        <input type="text" placeholder="在这里输入文字试试…" aria-label="输入框保护测试">
+    </div>
+
+    <div class="card">
+        <h2>正文按键测试</h2>
+        <p>先点击页面空白处，再按普通按键；猫会拍键并增加计数。按住 3 个键会抬后脚，4 个键会用尾巴。</p>
+    </div>
+
+    <div class="card">
+        <h2>点击穿透测试</h2>
+        <p>左下角有一个链接位于桌宠画布下方。点击猫的透明区域时，链接应该仍然可以点中。</p>
+    </div>
+</main>
+
+<a class="under-pet" href="#click-through-ok" onclick="document.getElementById('click-status').textContent='点击穿透成功'; return false;">猫身下的链接（点击测试）</a>
+
+<div class="debug" aria-label="演示控制">
+    <button type="button" data-pose="idle">待机</button>
+    <button type="button" data-pose="typing">打字</button>
+    <button type="button" data-pose="petHead">摸头</button>
+    <button type="button" data-pose="sleep">睡觉</button>
+    <button type="button" data-pose="dizzy">眩晕</button>
+    <button type="button" data-pose="anger">生气</button>
+    <button type="button" id="debug-keys">+10 按键</button>
+    <button type="button" id="debug-switch">换猫</button>
+    <button type="button" id="debug-hide">隐藏</button>
+    <button type="button" id="debug-show">恢复</button>
+    <div class="status" id="debug-status">等待 KuroCat 初始化…</div>
+</div>
+
+<!-- 模拟 Typecho 1.3 Plugin::footer() 的输出 -->
+<div id="kurocat-root" class="kurocat-root kurocat-left">
+    <canvas id="kurocat-canvas" width="720" height="640" aria-hidden="true"></canvas>
+    <div id="kurocat-keys" class="kurocat-keys" aria-hidden="true">KEYS 0</div>
+</div>
+<script>
+window.KuroCatConfig = {
+    position: "left",
+    scale: 1,
+    scaleMobile: 0.75,
+    dizzyThreshold: 3.6,
+    skin: "siamese",
+    keyboard: "1",
+    showKeys: "1",
+    keysLabel: "KEYS",
+    hideMobile: "1",
+    draggable: "1",
+    allowHide: "1",
+    allowSwitch: "1",
+    randomSkin: "0",
+    messagesEnabled: "1",
+    messages: {},
+    messagesCustom: false,
+    manifest: "../KuroCat/skins/official.json",
+    extraSkins: {},
+    version: "1.1.2",
+    canvas: { width: 360, height: 320 }
+};
+</script>
+<script src="../KuroCat/static/spec.js" defer></script>
+<script src="../KuroCat/static/renderer.js" defer></script>
+<script src="../KuroCat/static/pet.js" defer></script>
+
+<script>
+(function () {
+    'use strict';
+    var statusEl = document.getElementById('debug-status');
+    var clickStatus = document.createElement('div');
+    clickStatus.id = 'click-status';
+    clickStatus.className = 'status';
+    clickStatus.textContent = '尚未点击猫身下的链接';
+    document.querySelector('.debug').appendChild(clickStatus);
+
+    function whenReady(callback) {
+        if (window.KuroCatPet) {
+            callback(window.KuroCatPet);
+            return;
+        }
+        window.addEventListener('kurocat:ready', function () {
+            callback(window.KuroCatPet);
+        }, { once: true });
+    }
+
+    document.querySelectorAll('[data-pose]').forEach(function (button) {
+        button.addEventListener('click', function () {
+            whenReady(function (pet) {
+                var pose = button.getAttribute('data-pose');
+                pet.setPose(pet.getPose() === pose ? 'idle' : pose);
+                statusEl.textContent = 'pose: ' + pet.getPose();
+            });
+        });
+    });
+
+    document.getElementById('debug-keys').addEventListener('click', function () {
+        whenReady(function (pet) {
+            pet.tapKeys(10);
+            statusEl.textContent = 'keys: ' + pet.getKeyCount();
+        });
+    });
+
+    document.getElementById('debug-switch').addEventListener('click', function () {
+        whenReady(function (pet) {
+            pet.nextSkin(1).then(function (ok) {
+                statusEl.textContent = ok ? 'skin: ' + pet.getSkinId() : 'skin: no change';
+            });
+        });
+    });
+
+    document.getElementById('debug-hide').addEventListener('click', function () {
+        whenReady(function (pet) { pet.hide(); });
+    });
+
+    document.getElementById('debug-show').addEventListener('click', function () {
+        whenReady(function (pet) { pet.show(); });
+    });
+
+    whenReady(function (pet) {
+        statusEl.textContent = 'ready · skin: ' + pet.getSkinId();
+        window.addEventListener('kurocat:keys', function (event) {
+            statusEl.textContent = 'keys: ' + event.detail.total;
+        });
+        window.addEventListener('kurocat:skin', function (event) {
+            statusEl.textContent = 'skin: ' + event.detail.id;
+        });
+        window.addEventListener('kurocat:hidden', function (event) {
+            statusEl.textContent = event.detail.hidden ? 'hidden' : 'visible';
+        });
+    });
+})();
+</script>
+</body>
+</html>
