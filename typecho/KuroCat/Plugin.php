@@ -6,6 +6,7 @@ use Typecho\Common;
 use Typecho\Config;
 use Typecho\Plugin\PluginInterface;
 use Typecho\Widget\Helper\Form;
+use Typecho\Widget\Helper\Form\Element\Checkbox;
 use Typecho\Widget\Helper\Form\Element\Radio;
 use Typecho\Widget\Helper\Form\Element\Select;
 use Typecho\Widget\Helper\Form\Element\Text;
@@ -23,14 +24,14 @@ if (!defined('__TYPECHO_ROOT_DIR__')) {
  *
  * @package KuroCat
  * @author chanke17
- * @version 1.1.2
+ * @version 1.3.1
  * @since 1.3.0
  * @link https://kurocat.cc/
  */
 class Plugin implements PluginInterface
 {
     /** 插件版本，同时用于静态资源 cache-busting */
-    public const VERSION = '1.1.2';
+    public const VERSION = '1.3.1';
 
     /** 最低 Typecho 版本（仅供阅读；实际启停检查由头注释 @since 完成） */
     public const MIN_TYPECHO_VERSION = '1.3.0';
@@ -134,14 +135,35 @@ class Plugin implements PluginInterface
         $form->addInput($dizzyThreshold);
 
         // Select 在 1.3.0 必须传非 null 的 label，否则设置页 500。
+        $saved = self::settings();
+        $aliases = null !== $saved ? self::parseSkinNames((string) ($saved->skin_names ?? '')) : [];
+        $skinOptions = self::skinOptions(true, $aliases);
+        $switchSkinOptions = self::switchSkinOptions(true, $aliases);
+
         $skin = new Select(
             'skin',
-            self::skinOptions(),
+            $skinOptions,
             self::defaultSkin(),
             _t('默认皮肤'),
-            _t('内置皮肤来自 skins/official.json，额外皮肤为 skins/*.kurocat')
+            _t('内置皮肤来自 skins/official.json，额外皮肤为 skins/*.kurocat（formatVersion 1/2）')
         );
         $form->addInput($skin);
+
+        $form->addInput(new Checkbox(
+            'switch_skins',
+            $switchSkinOptions,
+            array_keys($switchSkinOptions),
+            _t('可切换的皮肤集合'),
+            _t('勾选允许访客通过换猫按钮/访问随机皮肤使用的皮肤；每个名称下方显示皮肤 id；全部不选则不显示换猫按钮，也不随机；默认全选')
+        ));
+
+        $form->addInput(new Textarea(
+            'skin_names',
+            null,
+            '',
+            _t('皮肤重命名'),
+            _t('每行「皮肤id: 新名称」，例如 siamese: 暹罗；留空使用原名称，未知 id 忽略，# 开头为注释')
+        ));
 
         $form->addInput(new Radio(
             'keyboard',
@@ -282,6 +304,12 @@ class Plugin implements PluginInterface
 
         $options = Options::alloc();
         $skin = self::resolveSkin($config);
+        $availableSkins = array_map('strval', array_keys(self::discoverSkins(false)));
+        $skinNames = array_intersect_key(
+            self::parseSkinNames((string) ($config->skin_names ?? '')),
+            array_flip($availableSkins)
+        );
+        $switchSkins = self::switchSkinIds($config);
         $showKeys = self::flag($config, 'show_keys', '1');
         $keysLabel = self::keysLabel($config);
         $messagesRaw = (string) ($config->messages ?? '');
@@ -292,6 +320,8 @@ class Plugin implements PluginInterface
             'scaleMobile' => self::resolveScale($config, 'scale_mobile'),
             'dizzyThreshold' => self::resolveDizzyThreshold($config),
             'skin' => $skin,
+            'skinNames' => (object) $skinNames,
+            'switchSkins' => $switchSkins,
             'keyboard' => self::flag($config, 'keyboard', '1'),
             'showKeys' => $showKeys,
             'keysLabel' => $keysLabel,
@@ -374,19 +404,64 @@ class Plugin implements PluginInterface
     }
 
     /**
-     * 后台下拉框的 id => 显示名。Select 的选项文字按 HTML 输出，这里必须转义。
+     * 后台皮肤 id => 原始显示名（未转义），供 Select/Checkbox 分别组装。
      *
+     * @param bool $validateContents 是否读取并校验 .kurocat 内容
+     * @param array<string, string> $aliases 皮肤 id => 自定义名称
      * @return array<string, string>
      */
-    private static function skinOptions(bool $validateContents = true): array
+    private static function skinChoices(bool $validateContents = true, array $aliases = []): array
+    {
+        $choices = [];
+
+        foreach (self::discoverSkins($validateContents) as $id => $skin) {
+            $choices[$id] = isset($aliases[$id]) ? $aliases[$id] : $skin['label'];
+        }
+
+        return $choices ?: ['default' => _t('默认')];
+    }
+
+    /**
+     * 后台下拉框的 id => 显示名。Select 的选项文字按 HTML 输出，这里必须转义。
+     *
+     * @param bool $validateContents 是否读取并校验 .kurocat 内容
+     * @param array<string, string> $aliases 皮肤 id => 自定义名称
+     * @return array<string, string>
+     */
+    private static function skinOptions(bool $validateContents = true, array $aliases = []): array
     {
         $options = [];
 
-        foreach (self::discoverSkins($validateContents) as $id => $skin) {
-            $options[$id] = htmlspecialchars($skin['label'], ENT_QUOTES, 'UTF-8');
+        foreach (self::skinChoices($validateContents, $aliases) as $id => $label) {
+            $options[$id] = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
         }
 
-        return $options ?: ['default' => _t('默认')];
+        return $options;
+    }
+
+    /**
+     * 可切换皮肤集合的 id => 名称 + 下方 id。Checkbox 的 label 会按 HTML 输出，
+     * 名称和 id 都已转义；用 inline-flex 让 id 稳定显示在名称下面。
+     *
+     * @param bool $validateContents 是否读取并校验 .kurocat 内容
+     * @param array<string, string> $aliases 皮肤 id => 自定义名称
+     * @return array<string, string>
+     */
+    private static function switchSkinOptions(bool $validateContents = true, array $aliases = []): array
+    {
+        $options = [];
+
+        foreach (self::skinChoices($validateContents, $aliases) as $id => $label) {
+            $idText = htmlspecialchars((string) $id, ENT_QUOTES, 'UTF-8');
+            $labelText = htmlspecialchars($label, ENT_QUOTES, 'UTF-8');
+            $options[$id] = '<span class="kurocat-skin-choice" style="display:inline-flex;flex-direction:column;line-height:1.25;vertical-align:middle">'
+                . '<span class="kurocat-skin-name">' . $labelText . '</span>'
+                . '<span class="kurocat-skin-id" style="color:#8c8c8c;font-size:11px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace">'
+                . $idText
+                . '</span></span>';
+        }
+
+        return $options;
     }
 
     /**
@@ -445,6 +520,74 @@ class Plugin implements PluginInterface
         $label = trim((string) ($config->keys_label ?? 'KEYS'));
 
         return mb_substr($label, 0, 24, 'UTF-8');
+    }
+
+    /**
+     * 解析 skin_names 文本：每行「皮肤id: 新名称」或「皮肤id=新名称」。
+     * 空行、# 注释、空 id/名称忽略；名称最多 40 字。
+     *
+     * @return array<string, string>
+     */
+    private static function parseSkinNames(string $raw): array
+    {
+        $names = [];
+
+        foreach (preg_split('/\R/u', $raw) ?: [] as $line) {
+            $line = trim($line);
+            if ('' === $line || '#' === $line[0]) {
+                continue;
+            }
+
+            $colon = strpos($line, ':');
+            $equals = strpos($line, '=');
+            if (false === $colon || (false !== $equals && $equals < $colon)) {
+                $colon = $equals;
+            }
+            if (false === $colon) {
+                continue;
+            }
+
+            $id = trim(substr($line, 0, $colon));
+            $name = trim(substr($line, $colon + 1));
+            if ('' === $id || '' === $name) {
+                continue;
+            }
+
+            $names[$id] = mb_substr($name, 0, 40, 'UTF-8');
+        }
+
+        return $names;
+    }
+
+    /**
+     * 可切换皮肤集合：保存值缺失（旧版本升级）时默认全部；显式空数组表示不允许换猫/随机。
+     *
+     * @return array<int, string>
+     */
+    private static function switchSkinIds(Config $config): array
+    {
+        $available = array_map('strval', array_keys(self::discoverSkins(false)));
+        $raw = $config->switch_skins ?? null;
+
+        if (null === $raw) {
+            return $available;
+        }
+        if (is_string($raw)) {
+            $raw = [$raw];
+        }
+        if (!is_array($raw)) {
+            return $available;
+        }
+
+        $ids = [];
+        foreach ($raw as $id) {
+            $id = (string) $id;
+            if (in_array($id, $available, true) && !in_array($id, $ids, true)) {
+                $ids[] = $id;
+            }
+        }
+
+        return $ids;
     }
 
     /**
@@ -539,7 +682,7 @@ class Plugin implements PluginInterface
      * 扫描插件 skins/ 目录：official.json 为内置皮肤清单，*.kurocat 为目录投放皮肤。
      *
      * 前台只需要 id 与文件名，默认不读取 .kurocat 内容；后台设置页传入 true，
-     * 才完整校验 formatVersion、name 并读取显示名，避免每个页面请求解析大皮肤文件。
+     * 才校验 formatVersion（1/2）、name 并读取显示名，避免每个页面请求解析大皮肤文件。
      *
      * @param bool $validateContents 是否读取并校验 .kurocat 内容
      * @return array<string, array{label: string, file: string|null}>
@@ -603,7 +746,7 @@ class Plugin implements PluginInterface
                     !is_array($data)
                     || !isset($data['formatVersion'])
                     || (!is_int($data['formatVersion']) && !is_float($data['formatVersion']))
-                    || 1.0 !== (float) $data['formatVersion']
+                    || (1.0 !== (float) $data['formatVersion'] && 2.0 !== (float) $data['formatVersion'])
                     || !isset($data['name'])
                     || !is_string($data['name'])
                     || '' === trim($data['name'])

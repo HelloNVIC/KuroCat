@@ -43,6 +43,8 @@
       scaleMobile: clamp(parseFloat(config.scaleMobile) || 1, 0.5, 2),
       dizzyThreshold: clamp(parseFloat(config.dizzyThreshold) || 3.6, 1, 10),
       skin: typeof config.skin === 'string' ? config.skin : 'siamese',
+      skinNames: config.skinNames && typeof config.skinNames === 'object' ? config.skinNames : {},
+      switchSkins: Array.isArray(config.switchSkins) ? config.switchSkins.map(String) : null,
       keyboard: config.keyboard !== '0',
       showKeys: config.showKeys !== '0',
       keysLabel: typeof config.keysLabel === 'string' ? config.keysLabel : 'KEYS',
@@ -522,7 +524,8 @@
       actionBar = document.createElement('div');
       actionBar.className = 'kurocat-actions';
 
-      if (settings.allowSwitch) {
+      var switchAllowed = !Array.isArray(settings.switchSkins) || settings.switchSkins.length > 0;
+      if (settings.allowSwitch && switchAllowed) {
         switchBtn = document.createElement('button');
         switchBtn.type = 'button';
         switchBtn.className = 'kurocat-action-btn kurocat-switch-btn';
@@ -1231,6 +1234,16 @@
       return ids;
     }
 
+    function switchableSkinIds() {
+      var all = allSkinIds();
+      if (!Array.isArray(settings.switchSkins)) {
+        return all;
+      }
+      return all.filter(function (id) {
+        return settings.switchSkins.indexOf(String(id)) !== -1;
+      });
+    }
+
     function getActiveSkinId() {
       return skinEntries[activeSkinIndex] ? skinEntries[activeSkinIndex].id : settings.skin;
     }
@@ -1251,7 +1264,7 @@
     }
 
     function resolveDesiredSkin() {
-      var pool = allSkinIds();
+      var pool = switchableSkinIds();
       var sessionSkin = getSessionSkin();
       if (sessionSkin && pool.indexOf(sessionSkin) !== -1) {
         return sessionSkin;
@@ -1259,17 +1272,24 @@
       if (settings.randomSkin && pool.length) {
         return pool[Math.floor(Math.random() * pool.length)];
       }
-      if (pool.indexOf(settings.skin) !== -1) {
+      var all = allSkinIds();
+      if (all.indexOf(settings.skin) !== -1) {
         return settings.skin;
       }
-      return pool.length ? pool[0] : settings.skin;
+      return all.length ? all[0] : settings.skin;
+    }
+
+    function displayName(id, fallback) {
+      var alias = settings.skinNames[id];
+      return typeof alias === 'string' && alias ? alias : fallback;
     }
 
     function getSkinLabel(id) {
       var entry = skinEntries.filter(function (item) {
         return item.id === id;
       })[0];
-      return entry ? (entry.labelZh || entry.labelEn || entry.id) : id;
+      var fallback = entry ? (entry.labelZh || entry.labelEn || entry.id) : id;
+      return displayName(id, fallback);
     }
 
     function loadAndSelectSkin(id) {
@@ -1303,22 +1323,24 @@
       if (!settings.allowSwitch) {
         return Promise.resolve(false);
       }
-      var ids = allSkinIds();
-      if (ids.length < 2) {
+      var ids = switchableSkinIds();
+      if (!ids.length) {
         return Promise.resolve(false);
       }
       var current = getActiveSkinId();
       var idx = ids.indexOf(current);
+      var nextId;
       if (idx === -1) {
-        idx = 0;
-      }
-      var nextIndex = (idx + (step || 1)) % ids.length;
-      if (nextIndex < 0) {
-        nextIndex += ids.length;
-      }
-      var nextId = ids[nextIndex];
-      if (nextId === current) {
-        return Promise.resolve(false);
+        nextId = ids[0];
+      } else {
+        var nextIndex = (idx + (step || 1)) % ids.length;
+        if (nextIndex < 0) {
+          nextIndex += ids.length;
+        }
+        nextId = ids[nextIndex];
+        if (nextId === current) {
+          return Promise.resolve(false);
+        }
       }
 
       return loadAndSelectSkin(nextId).then(function (ok) {
@@ -1407,11 +1429,15 @@
         return getActiveSkinId();
       },
       getSkinPool: function () {
-        return allSkinIds();
+        return switchableSkinIds();
       },
       getSkins: function () {
         return skinEntries.map(function (item) {
-          return { id: item.id, labelZh: item.labelZh, labelEn: item.labelEn };
+          return {
+            id: item.id,
+            labelZh: displayName(item.id, item.labelZh),
+            labelEn: displayName(item.id, item.labelEn)
+          };
         });
       },
       showMessage: function (type, vars) {
